@@ -1,0 +1,346 @@
+global:
+  domain: "open-desk.nl"
+  # Bureaublad is also served on the apex domain.
+  domainAliases:
+    - "open-desk.nl"
+  resourcesPreset: none
+
+
+  resourcesPresetPerApp:
+    collabora: none
+    elementweb: none
+    keycloak: none
+    ollama: none
+    synapse: none
+    livekit: none
+    livekitEgress: none
+    meet:
+      backend: none
+      frontend: none
+    nextcloud: none
+    docs:
+      backend: none
+      frontend: none
+      celery: none
+      yProvider: none
+      docspec: none
+    drive:
+      backend: none
+      frontend: none
+    conversations:
+      backend: none
+      celery: none
+      celeryBeat: none
+      frontend: none
+    projects: none
+    contacts:
+      backend: none
+      worker: none
+      frontend: none
+    calendars:
+      backend: none
+      worker: none
+      frontend: none
+      caldav: none
+    dictaphone:
+      backend: none
+      frontend: none
+      celery: none
+      audioExtractor: none
+      s3Gateway: none
+    messages:
+      backend: none
+      worker: none
+      frontend: none
+      mta: none
+      opensearch: none
+    bureaublad:
+      backend: none
+      frontend: none
+    find:
+      backend: none
+      opensearch: none
+    menshen:
+      backend: none
+
+container:
+  projects:
+    # 1.27.13 (latest release) renders the Gaufre widget unconditionally;
+    # only main has theme-driven gating where projects.theme: {} disables it.
+    tag: "main"
+  # Upstream publishes the contacts images as private GHCR packages; MinBZK
+  # builds public images from its fork instead. `main` is mutable, like
+  # projects.
+  contacts_backend:
+    repository: "minbzk/contacts-backend"
+    tag: "main"
+  contacts_frontend:
+    repository: "minbzk/contacts-frontend"
+    tag: "main"
+
+security:
+  livekit_egress:
+    containerSecurityContext:
+      # The egress v1.15.0 image runs as its `egress` user (uid 1001, gid 0)
+      # and the entrypoint rewrites /home/egress and starts pulseaudio, so it
+      # needs the image's own uid and a writable root filesystem.
+      runAsUser: 1001
+      runAsGroup: 0
+      readOnlyRootFilesystem: false
+  keycloak:
+    containerSecurityContext:
+      enabled: true
+      seLinuxOptions: {}
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - "ALL"
+      privileged: false
+      runAsUser: 1000
+      runAsGroup: 0
+      readOnlyRootFilesystem: false
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    podSecurityContext:
+      enabled: true
+      fsGroup: 1000
+      fsGroupChangePolicy: Always
+      sysctls: []
+      supplementalGroups: []
+
+ai:
+  llm:
+    model: deepseek/deepseek-v4.1-flash
+    endpoint:
+      host: openrouter.ai/api
+      path: "v1"
+      isSsl: true
+      isInternal: false
+
+  ocr:
+    enabled: true
+    endpoint: "https://openrouter.ai/api/v1/chat/completions"
+
+  whisperx:
+    shim: true
+    baseUrl: http://meet-openai-shim.mijnbureau-meet.svc.cluster.local/v1
+    asrModel: gpt-4o-transcribe-diarize
+
+
+backup:
+  enabled: false
+
+cluster:
+  routingMode: gateway-api
+  # No classic ingress controller on Fundament: plain Envoy Gateway.
+  ingress:
+    type: "none"
+    className: ~
+  gateway: # Gateway API config (used when routingMode = gateway-api)
+    name: envoy-gateway-system
+    className: eg
+    certManagerClusterIssuer: letsencrypt-prod-http
+    namespace: mijnbureau-gatewayapi
+    dataPlaneNamespace: envoy-gateway-system
+  networking:
+    podSubnet:
+      - "10.240.0.0/16"
+    serviceSubnet:
+      - "10.248.0.0/13"
+    dns:
+      external:
+        port: 53
+      internal:
+        port: 8053
+        namespace: kube-system
+
+pvc:
+  default:
+    storageClass: ceph-mijnbureau
+
+authentication:
+  oidc:
+    issuer: https://id.open-desk.nl/realms/mijnbureau
+    discovery_endpoint: https://id.open-desk.nl/realms/mijnbureau/.well-known/openid-configuration
+    authorization_endpoint: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/auth
+    token_endpoint: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/token
+    introspection_endpoint: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/token/introspect
+    userinfo_endpoint: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/userinfo
+    end_session_endpoint: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/logout
+    jwks_uri: https://id.open-desk.nl/realms/mijnbureau/protocol/openid-connect/certs
+  # ACR pilot: Messages and Dictaphone require password + OTP (level 2).
+  acr:
+    clients:
+      messages: "1"
+      dictaphone: "2"
+
+application:
+  # branding hosts the MijnBureau header logos + logo-click script
+  branding:
+    enabled: true
+    namespace: mijnbureau-branding
+
+  ollama:
+    enabled: false
+
+  # keycloak is an identity and access management solution. If you have your own identity provider please disable this system and configure the OIDC settings in the authentication.yaml file.
+  keycloak:
+    enabled: true
+    namespace: mijnbureau-keycloak
+
+  # element is a matrix based chat solution
+  element:
+    enabled: true
+    namespace: mijnbureau-element
+    # Ketesa admin UI at ketesa.<domain> (requires a DNS record pointing at the
+    # Gateway, like the other Matrix hostnames).
+    ketesa:
+      enabled: true
+      # Restrict the admin panel to these source CIDRs (gateway-api only).
+      # Fill in office/VPN egress ranges; empty means publicly reachable.
+      ipAllowlist: []
+
+  # Collabora Online is a standalone real-time collaborative document server  that runs in a browser, and integrates with file storage platforms Nextcloud via WOPI or WebSocket APIs.
+  collabora:
+    enabled: true
+    namespace: mijnbureau-collabora
+
+  # nextcloud is a self hosted file sharing platform
+  nextcloud:
+    enabled: false
+    namespace: mijnbureau-nextcloud
+
+  # livekit is a video conferencing backend system
+  livekit:
+    enabled: true
+    namespace: mijnbureau-livekit
+    # MetalLB-assigned IP for the livekit LoadBalancer service on this cluster.
+    # The chart renders NODE_IP (and svc.spec.loadBalancerIP) from this value;
+    # without it the chart falls back to the placeholder that conflicts with
+    # the live config (its CronJob patches NODE_IP from the Service status).
+    # With sharding enabled this is the address of the first shard.
+    loadBalancerIP: "194.135.48.78"
+    # Horizontal scaling: every shard is a single-replica Deployment with its
+    # own public IP (NODE_IP), sharing one Redis and one API route. A room and
+    # its media stay on the node that created it, so shards cannot share a
+    # LoadBalancer. One IP per shard is required and the addresses have to come
+    # from the MetalLB pool: `internet-fire-ephemeral` is currently fully
+    # allocated (10/10, autoAssign disabled). To scale out, add one /32 per
+    # extra shard to that pool and pin them here, then raise count, e.g.
+    #   count: 3
+    #   loadBalancerIPs:
+    #     - 194.135.48.78
+    #     - 194.135.48.xxx
+    #     - 194.135.48.yyy
+    shards:
+      count: 1
+      loadBalancerIPs: []
+    # Embedded TURN server (UDP 3478) so participants behind strict firewalls
+    # can still join. DNS: point turn-livekit.open-desk.nl at the turn
+    # service's MetalLB address (kubectl -n mijnbureau-livekit get svc turn-livekit-server).
+    # TURN stays on the first shard because relay ports are allocated on the
+    # node that runs the TURN pod.
+    turn:
+      enabled: true
+
+  # meet is a video conferencing frontend for livekit
+  meet:
+    enabled: true
+    namespace: mijnbureau-meet
+
+  # conversations is an prototype AI assistant from LaSuite
+  conversations:
+    enabled: true
+    namespace: mijnbureau-conversations
+
+  # docs is a note taking and document collaboration system from LaSuite
+  docs:
+    enabled: true
+    namespace: mijnbureau-docs
+    # Platform firewall blocks outbound SMTP (25/465/587); deliver via the
+    # Messages MTA instead. Mail to @open-desk.nl users is delivered locally.
+    smtp:
+      host: messages-mta.mijnbureau-messages.svc.cluster.local
+      port: 25
+      tls:
+        enabled: false
+      username: ""
+      password: ""
+
+  bureaublad:
+    enabled: true
+    namespace: mijnbureau-bureaublad
+
+  # drive is a document management system from LaSuite
+  drive:
+    enabled: true
+    namespace: mijnbureau-drive
+
+  # find is the global search service from LaSuite (incl. menshen token
+  # exchange); indexes Docs and Drive for cross-app full-text search.
+  find:
+    enabled: true
+    namespace: mijnbureau-find
+    # Docs v6.1.0 / Drive v1.0.0 hebben nog geen Menshen token-exchange
+    # (docs#2920 / drive#934): zoeken via Find faalt dan (Drive geeft 500).
+    # Indexeren draait wel al. Aanzetten zodra de images de exchange dragen.
+    searchEnabled: false
+
+  # projects is a collaborative project management system from LaSuite
+  projects:
+    enabled: true
+    namespace: mijnbureau-projects
+
+  # contacts is the shared contacts and address book service from LaSuite.
+  # Images come from the public MinBZK fork (see container.contacts_* above).
+  contacts:
+    enabled: true
+    namespace: mijnbureau-contacts
+
+  # calendars is a calendar and scheduling application from LaSuite
+  calendars:
+    enabled: true
+    namespace: mijnbureau-calendars
+
+  # dictaphone is the Assistant Transcripts transcription and meeting workflow from LaSuite
+  dictaphone:
+    enabled: true
+    namespace: mijnbureau-dictaphone
+
+  # messages is the collaborative inbox and email application from LaSuite
+  messages:
+    enabled: true
+    namespace: mijnbureau-messages
+    mailDomain: "open-desk.nl"
+    technicalDomain: "mail.open-desk.nl"
+    # No "identity could not be verified" banner: DKIM/DMARC sender-auth
+    # checks are off (open-desk senders like noreply don't all sign yet).
+    inboundAuthEnabled: false
+
+  # Clam AV is a virus toolkit
+  clamav:
+    enabled: true
+    namespace: mijnbureau-clamav
+
+# smtp:
+#   from:
+#     email: openbsw-noreply@rijkscloud.nl
+#   host: "mail.rijkscloud.nl"
+#   port: 587
+#   tls:
+#     enabled: true
+#     force: false
+#     requireTransportSecurity: false
+#   username: "openbsw-noreply@rijkscloud.nl"
+
+smtp:
+  from:
+    email: noreply@open-desk.nl   # sender domain must exist in Messages; or keep rijkscloud.nl (accepted too)
+  host: "messages-mta.mijnbureau-messages.svc.cluster.local"
+  port: 25
+  tls:
+    enabled: false
+    force: false
+    requireTransportSecurity: false
+  username: ""
